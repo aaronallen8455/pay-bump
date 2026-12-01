@@ -6,9 +6,12 @@
 module Payload.Extend
   ( ExtendWith(..)
   , zipExtended
+  , zipExtendedLens
   , traverseExtended
   , mergeAesonValues
   , extendDeclareNamedSchemas
+  , getBase
+  , getExt
   , module AtPath
   , module NameSchema
   ) where
@@ -53,6 +56,12 @@ data base `ExtendWith` ext = !base `ExtendWith` !ext
   deriving anyclass (NFData)
 infixr 6 `ExtendWith`
 
+getBase :: base `ExtendWith` ext -> base
+getBase (base `ExtendWith` _) = base
+
+getExt :: base `ExtendWith` ext -> ext
+getExt (_ `ExtendWith` ext) = ext
+
 instance Bifunctor ExtendWith where
   first f (a `ExtendWith` ext) = f a `ExtendWith` ext
   second = fmap
@@ -65,6 +74,14 @@ instance Bitraversable ExtendWith where
 
 zipExtended :: SA.Zip f => f a `ExtendWith` f b -> f (a `ExtendWith` b)
 zipExtended (fa `ExtendWith` fb) = SA.zipWith ExtendWith fa fb
+
+zipExtendedLens
+  :: (Functor f, SA.Zip t)
+  => (t (a `ExtendWith` b) -> f (t (a' `ExtendWith` b')))
+  -> t a `ExtendWith` t b -> f (t a' `ExtendWith` t b')
+zipExtendedLens f e =
+  (\te -> fmap getBase te `ExtendWith` fmap getExt te)
+  <$> f (zipExtended e)
 
 traverseExtended
   :: (SA.Zip t, Traversable t, Applicative f)

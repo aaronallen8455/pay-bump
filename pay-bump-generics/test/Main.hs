@@ -20,6 +20,13 @@ main = defaultMain $
           x.e1f1 @?= c1.e1f1
           x.b1f3 @?= (b2 `ExtendWith` e2)
           x.b1f3.b2f2 @?= c1.b1f3.b2f2
+      , testCase "HasField with balanced product rep" $ do
+          let x = b4 `ExtendWith` e4
+          x.b4f1 @?= b4.b4f1
+          x.b4f2 @?= (b4.b4f2 `ExtendWith` e4.b4f2)
+          x.b4f3 @?= b4.b4f3
+          x.b4f4 @?= b4.b4f4
+          x.e4f1 @?= e4.e4f1
       ]
     , let extended = b1
             `ExtendWith`
@@ -154,4 +161,30 @@ c3_2 :: C3
 c3_2 = C3
   { b3f1 = b3_2.b3f1
   , e3f1 = e3_2.e3f1
+  }
+
+data B4 = B4
+  { b4f1 :: Int
+  , b4f2 :: Bool
+  , b4f3 :: String
+  , b4f4 :: Double
+  } deriving stock (Generic, Eq, Show)
+
+b4 :: B4
+b4 = B4
+  { b4f1 = 4
+  , b4f2 = True
+  , b4f3 = "b4f3"
+  , b4f4 = 4.4
+  }
+
+data E4 = E4
+  { e4f1 :: Int
+  , b4f2 :: Bool
+  } deriving stock (Generic, Eq, Show)
+
+e4 :: E4
+e4 = E4
+  { e4f1 = 5
+  , b4f2 = False
   }

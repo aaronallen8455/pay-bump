@@ -60,9 +60,14 @@ type family GetFieldFromRep sym rep where
 type GetFieldFromRepInner :: Symbol -> (Type -> Type) -> Maybe Type
 type family GetFieldFromRepInner sym r where
   GetFieldFromRepInner sym (S1 (MetaSel (Just sym) p ss dl) (K1 kr ty)) = Just ty
-  GetFieldFromRepInner sym (S1 (MetaSel (Just sym) p ss dl) (K1 kr ty) :*: rest) = Just ty
-  GetFieldFromRepInner sym (S1 (MetaSel sel p ss dl) (K1 kr ty) :*: rest) = GetFieldFromRepInner sym rest
+  GetFieldFromRepInner sym (l :*: r) =
+    OrElse (GetFieldFromRepInner sym l) (GetFieldFromRepInner sym r)
   GetFieldFromRepInner sym r = Nothing
+
+type OrElse :: Maybe k -> Maybe k -> Maybe k
+type family OrElse a b where
+  OrElse (Just a) _ = Just a
+  OrElse Nothing b = b
 
 type data GetFieldResult
   = LeftOnly Type

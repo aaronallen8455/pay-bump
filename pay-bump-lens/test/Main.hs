@@ -1,9 +1,11 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE DerivingStrategies #-}
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE OverloadedLabels #-}
 module Main (main) where
 
 import           Data.Generics.Internal.VL
+import           Data.Generics.Labels ()
 import           Data.Generics.Product.Fields
 import           GHC.Generics
 import           Test.Tasty
@@ -76,6 +78,20 @@ main = defaultMain $
       , testCase "set AtPath directly" $
           (field' @"e1f1" .~ 3) (AtPath @_ @'[Req "e1f1"] (1 :: Int))
             @?= AtPath 3
+      ]
+    , testGroup "labels"
+      [ testCase "view" $ do
+          plain ^. #b1f1 @?= "b1f1"
+          plain ^. #e1f1 @?= 1
+          plain ^. #b1f3 . #b2f2 @?= Just "b2f2"
+          plain ^. #b1f3 . #b2f1
+            @?= ([b3_1, b3_2] `ExtendWith` [e3_1, e3_2])
+          atPath ^. #b1f3 . #e2f1 @?= False
+      , testCase "set" $ do
+          (#b1f3 . #e2f1 .~ True) plain
+            @?= (b1 `ExtendWith` E1 1 (E2 [e3_1, e3_2] True))
+          (#b1f3 . #e2f1 .~ True) atPath
+            @?= mkAtPath b1 1 True [e3_1, e3_2]
       ]
     ]
 

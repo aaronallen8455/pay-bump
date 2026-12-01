@@ -27,6 +27,24 @@ instance {-# OVERLAPPING #-}
   ) => HasField' sym (b `ExtendWith` ext) resTy where
   field' = fieldAux (Proxy @sym) (Proxy @gfRes)
 
+-- | Overloaded labels from "Data.Generics.Labels" resolve via the type-changing
+-- 'HasField' class, so these instances delegate to the 'HasField'' instances.
+instance {-# OVERLAPPING #-}
+  ( HasField' sym (AtPath a path) res
+  , a ~ a'
+  , path ~ path'
+  , res ~ res'
+  ) => HasField sym (AtPath a path) (AtPath a' path') res res' where
+  field = field' @sym
+
+instance {-# OVERLAPPING #-}
+  ( HasField' sym (b `ExtendWith` ext) res
+  , b ~ b'
+  , ext ~ ext'
+  , res ~ res'
+  ) => HasField sym (b `ExtendWith` ext) (b' `ExtendWith` ext') res res' where
+  field = field' @sym
+
 class HasFieldAux sym fieldRes a where
   fieldAux
     :: Proxy sym
