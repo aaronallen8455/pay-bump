@@ -1,6 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE DerivingStrategies #-}
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE OverloadedLabels #-}
 module Main (main) where
 
 import           Data.Generics.Product.Fields
@@ -77,7 +78,96 @@ main = defaultMain $
           (field' @"e1f1" .~ 3) (AtPath @_ @'[Req "e1f1"] (1 :: Int))
             @?= AtPath 3
       ]
+    , testGroup "labels"
+      [ testCase "view" $ do
+          plain ^. #b1f1 @?= "b1f1"
+          plain ^. #e1f1 @?= 1
+          plain ^. #b1f3 % #b2f2 @?= Just "b2f2"
+          plain ^. #b1f3 % #b2f1
+            @?= ([b3_1, b3_2] `ExtendWith` [e3_1, e3_2])
+          atPath ^. #b1f3 % #e2f1 @?= False
+          AtPath @_ @'[Req "e1f1"] (1 :: Int) ^. #e1f1 @?= 1
+      , testCase "set" $ do
+          (#b1f3 % #e2f1 .~ True) plain
+            @?= (b1 `ExtendWith` E1 1 (E2 [e3_1, e3_2] True))
+          (#b1f3 % #e2f1 .~ True) atPath
+            @?= mkAtPath b1 1 True [e3_1, e3_2]
+      , testCase "plain records still use the built-in instance" $
+          b1 ^. #b1f1 @?= "b1f1"
+      ]
+    , testGroup "type-changing"
+      [ testCase "set left only" $
+          (field @"pf1" .~ "s") poly
+            @?= (PB "s" "pf2" (PS 1) `ExtendWith` PE 2 (PSE False))
+      , testCase "over right only" $
+          over (field @"pe1") show poly
+            @?= (pb `ExtendWith` PE "2" (PSE False))
+      , testCase "set both" $
+          (field @"shared" .~ (PS "x" `ExtendWith` PSE 'c')) poly
+            @?= (PB 1 "pf2" (PS "x") `ExtendWith` PE 2 (PSE 'c'))
+      , testCase "over nested through both" $ do
+          over (field @"shared" % field @"sx") show poly
+            @?= (PB 1 "pf2" (PS "1") `ExtendWith` pe)
+          over (field @"shared" % field @"sy") not poly @?= (pb `ExtendWith` PE 2 (PSE True))
+      , testCase "target type is inferred" $ do
+          let r = (field @"pf1" .~ "s") poly
+          r ^. field @"pf1" @?= "s"
+          r ^. field @"pe1" @?= 2
+      , testCase "nested ExtendWith" $
+          (field @"pe1" .~ True) (poly `ExtendWith` Tag "t")
+            @?= ((pb `ExtendWith` PE True (PSE False)) `ExtendWith` Tag "t")
+      , testCase "labels" $ do
+          (#pf1 .~ True) poly
+            @?= (PB True "pf2" (PS 1) `ExtendWith` pe)
+          over (#shared % #sx) show poly
+            @?= (PB 1 "pf2" (PS "1") `ExtendWith` pe)
+          over (#shared % #extra) not
+              (pb `ExtendWith` AtPath @_ @'[Req "shared", Req "extra"] False)
+            @?= (pb `ExtendWith` AtPath True)
+      , testCase "AtPath directly" $ do
+          (field @"k" .~ "s") (AtPath @_ @'[Req "k"] (1 :: Int))
+            @?= AtPath "s"
+          (field @"a" % field @"b" .~ True) (AtPath @_ @'[Req "a", Req "b"] (1 :: Int))
+            @?= AtPath True
+      , testCase "AtPath optional and array steps" $ do
+          over (field @"a") (fmap (field @"b" .~ "s"))
+              (AtPath @_ @'[Opt "a", Req "b"] (Just (1 :: Int)))
+            @?= AtPath (Just "s")
+          over (field @"a") (map (over (field @"b") show))
+              (AtPath @_ @'[Arr "a", Req "b"] [1 :: Int, 2])
+            @?= AtPath ["1", "2"]
+      , testCase "AtPath within ExtendWith" $ do
+          let x = pb `ExtendWith` AtPath @_ @'[Req "shared", Req "extra"] (0 :: Int)
+          (field @"shared" % field @"extra" .~ True) x
+            @?= (pb `ExtendWith` AtPath True)
+          over (field @"shared" % field @"sx") show x
+            @?= (PB 1 "pf2" (PS "1") `ExtendWith` AtPath 0)
+      ]
     ]
+
+data PB a s = PB { pf1 :: a, pf2 :: String, shared :: s }
+  deriving stock (Generic, Eq, Show)
+
+data PE e s = PE { pe1 :: e, shared :: s }
+  deriving stock (Generic, Eq, Show)
+
+newtype PS x = PS { sx :: x }
+  deriving stock (Generic, Eq, Show)
+
+newtype PSE y = PSE { sy :: y }
+  deriving stock (Generic, Eq, Show)
+
+newtype Tag = Tag { tag :: String }
+  deriving stock (Generic, Eq, Show)
+
+pb :: PB Int (PS Int)
+pb = PB 1 "pf2" (PS 1)
+
+pe :: PE Int (PSE Bool)
+pe = PE 2 (PSE False)
+
+poly :: PB Int (PS Int) `ExtendWith` PE Int (PSE Bool)
+poly = pb `ExtendWith` pe
 
 type AtPathExtended =
   B1

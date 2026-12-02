@@ -19,6 +19,7 @@ module Payload.AtPath
   , OptArr
   , AtPathFieldTypeMay
   , AtPathFieldType
+  , AtPathSetInner
   ) where
 
 import           Control.DeepSeq
@@ -342,6 +343,25 @@ type family ThrowIfNothing sym a where
 type AtPathFieldType :: Symbol -> Type -> Type
 type family AtPathFieldType sym a where
   AtPathFieldType sym a = ThrowIfNothing sym (AtPathFieldTypeMay sym a)
+
+-- | Inverse of 'AtPathFieldType': given the new type of the field focused by
+-- @sym@, recover the new payload type of the 'AtPath'.
+type AtPathSetInner :: Symbol -> Path -> Type -> Type
+type family AtPathSetInner sym path b where
+  AtPathSetInner sym '[Field o c sym] b = b
+  AtPathSetInner sym (Field Required NonArray sym ': p1 ': p2) (AtPath a' (p1 ': p2))
+    = a'
+  AtPathSetInner sym (Field Required Array sym ': p1 ': p2) (f (AtPath a' (p1 ': p2)))
+    = f a'
+  AtPathSetInner sym (Field o NonArray sym ': p1 ': p2) (Maybe (AtPath a' (p1 ': p2)))
+    = Maybe a'
+  AtPathSetInner sym (Field o Array sym ': p1 ': p2) (Maybe (f (AtPath a' (p1 ': p2))))
+    = Maybe (f a')
+  AtPathSetInner sym path b
+    = TypeError
+        ( Text "Cannot set field '" :<>: Text sym
+          :<>: Text "' of an AtPath to type " :<>: ShowType b
+        )
 
 instance
   ( resTy ~ AtPathFieldType sym (AtPath a path)

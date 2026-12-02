@@ -8,6 +8,8 @@ module Payload.Extend.Generics
   , GetFieldFromExtended
   , FieldResultToType
   , GetFieldResult(..)
+  , Presence(..)
+  , PresenceOf
   , RequireGeneric
   ) where
 
@@ -73,6 +75,17 @@ type data GetFieldResult
   = LeftOnly Type
   | RightOnly Type
   | Both Type Type
+
+-- | Which halves of an 'ExtendWith' contain a field. Unlike 'GetFieldResult'
+-- this carries no types, so it is the same for the source and target of a
+-- type-changing lens and can be computed from either.
+type data Presence = InLeft | InRight | InBoth
+
+type PresenceOf :: GetFieldResult -> Presence
+type family PresenceOf fr where
+  PresenceOf (LeftOnly _) = InLeft
+  PresenceOf (RightOnly _) = InRight
+  PresenceOf (Both _ _) = InBoth
 
 type FieldResultToType :: GetFieldResult -> Type
 type family FieldResultToType r where

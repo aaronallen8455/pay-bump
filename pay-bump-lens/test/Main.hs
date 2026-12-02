@@ -93,7 +93,76 @@ main = defaultMain $
           (#b1f3 . #e2f1 .~ True) atPath
             @?= mkAtPath b1 1 True [e3_1, e3_2]
       ]
+    , testGroup "type-changing"
+      [ testCase "set left only" $
+          (field @"pf1" .~ "s") poly
+            @?= (PB "s" "pf2" (PS 1) `ExtendWith` PE 2 (PSE False))
+      , testCase "over right only" $
+          over (field @"pe1") show poly
+            @?= (pb `ExtendWith` PE "2" (PSE False))
+      , testCase "set both" $
+          (field @"shared" .~ (PS "x" `ExtendWith` PSE 'c')) poly
+            @?= (PB 1 "pf2" (PS "x") `ExtendWith` PE 2 (PSE 'c'))
+      , testCase "over nested through both" $ do
+          over (field @"shared" . field @"sx") show poly
+            @?= (PB 1 "pf2" (PS "1") `ExtendWith` pe)
+          over (field @"shared" . field @"sy") not poly @?= (pb `ExtendWith` PE 2 (PSE True))
+      , testCase "target type is inferred" $ do
+          let r = (field @"pf1" .~ "s") poly
+          r ^. field @"pf1" @?= "s"
+          r ^. field @"pe1" @?= 2
+      , testCase "nested ExtendWith" $
+          (field @"pe1" .~ True) (poly `ExtendWith` Tag "t")
+            @?= ((pb `ExtendWith` PE True (PSE False)) `ExtendWith` Tag "t")
+      , testCase "labels" $ do
+          (#pf1 .~ True) poly
+            @?= (PB True "pf2" (PS 1) `ExtendWith` pe)
+          over (#shared . #sx) show poly
+            @?= (PB 1 "pf2" (PS "1") `ExtendWith` pe)
+      , testCase "AtPath directly" $ do
+          (field @"k" .~ "s") (AtPath @_ @'[Req "k"] (1 :: Int))
+            @?= AtPath "s"
+          (field @"a" . field @"b" .~ True) (AtPath @_ @'[Req "a", Req "b"] (1 :: Int))
+            @?= AtPath True
+      , testCase "AtPath optional and array steps" $ do
+          over (field @"a") (fmap (field @"b" .~ "s"))
+              (AtPath @_ @'[Opt "a", Req "b"] (Just (1 :: Int)))
+            @?= AtPath (Just "s")
+          over (field @"a") (map (over (field @"b") show))
+              (AtPath @_ @'[Arr "a", Req "b"] [1 :: Int, 2])
+            @?= AtPath ["1", "2"]
+      , testCase "AtPath within ExtendWith" $ do
+          let x = pb `ExtendWith` AtPath @_ @'[Req "shared", Req "extra"] (0 :: Int)
+          (field @"shared" . field @"extra" .~ True) x
+            @?= (pb `ExtendWith` AtPath True)
+          over (field @"shared" . field @"sx") show x
+            @?= (PB 1 "pf2" (PS "1") `ExtendWith` AtPath 0)
+      ]
     ]
+
+data PB a s = PB { pf1 :: a, pf2 :: String, shared :: s }
+  deriving stock (Generic, Eq, Show)
+
+data PE e s = PE { pe1 :: e, shared :: s }
+  deriving stock (Generic, Eq, Show)
+
+newtype PS x = PS { sx :: x }
+  deriving stock (Generic, Eq, Show)
+
+newtype PSE y = PSE { sy :: y }
+  deriving stock (Generic, Eq, Show)
+
+newtype Tag = Tag { tag :: String }
+  deriving stock (Generic, Eq, Show)
+
+pb :: PB Int (PS Int)
+pb = PB 1 "pf2" (PS 1)
+
+pe :: PE Int (PSE Bool)
+pe = PE 2 (PSE False)
+
+poly :: PB Int (PS Int) `ExtendWith` PE Int (PSE Bool)
+poly = pb `ExtendWith` pe
 
 type AtPathExtended =
   B1

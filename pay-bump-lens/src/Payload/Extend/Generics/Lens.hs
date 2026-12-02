@@ -1,5 +1,8 @@
 {-# OPTIONS_GHC -Wno-orphans #-}
 {-# LANGUAGE UndecidableInstances #-}
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE FunctionalDependencies #-}
 module Payload.Extend.Generics.Lens
   ( module Generics
   , baseLens
@@ -7,67 +10,83 @@ module Payload.Extend.Generics.Lens
   ) where
 
 import           Data.Coerce
+import           Data.Functor.Const
+import           Data.Functor.Identity
 import           Data.Generics.Internal.VL
 import           Data.Generics.Product.Fields
 import           Data.Proxy
 import           Payload.Extend.Generics as Generics
 
-instance {-# OVERLAPPING #-}
-  ( res ~ AtPathFieldType sym (AtPath a path)
-  , Coercible a res
-  ) => HasField' sym (AtPath a path) res where
-  field' f atPath = fmap coerce (f (coerce atPath))
+--------------------------------------------------------------------------------
+-- AtPath
+--------------------------------------------------------------------------------
 
 instance {-# OVERLAPPING #-}
-  ( RequireGeneric b
-  , RequireGeneric ext
-  , gfRes ~ GetFieldFromExtended sym b ext
-  , resTy ~ FieldResultToType gfRes
-  , HasFieldAux sym gfRes (ExtendWith b ext)
-  ) => HasField' sym (b `ExtendWith` ext) resTy where
-  field' = fieldAux (Proxy @sym) (Proxy @gfRes)
-
--- | Overloaded labels from "Data.Generics.Labels" resolve via the type-changing
--- 'HasField' class, so these instances delegate to the 'HasField'' instances.
-instance {-# OVERLAPPING #-}
-  ( HasField' sym (AtPath a path) res
-  , a ~ a'
+  ( a ~ AtPathFieldType sym (AtPath x path)
+  , b ~ AtPathFieldType sym (AtPath x' path')
+  , x' ~ AtPathSetInner sym path b
+  , x ~ AtPathSetInner sym path' a
   , path ~ path'
-  , res ~ res'
-  ) => HasField sym (AtPath a path) (AtPath a' path') res res' where
-  field = field' @sym
+  , Coercible x a
+  , Coercible b (AtPath x' path')
+  ) => HasField sym (AtPath x path) (AtPath x' path') a b where
+  field f s = coerce <$> f (coerce s)
 
 instance {-# OVERLAPPING #-}
-  ( HasField' sym (b `ExtendWith` ext) res
-  , b ~ b'
-  , ext ~ ext'
-  , res ~ res'
-  ) => HasField sym (b `ExtendWith` ext) (b' `ExtendWith` ext') res res' where
-  field = field' @sym
+  HasField sym (AtPath a path) (AtPath a path) res res
+  => HasField' sym (AtPath a path) res where
+  field' = field @sym
 
-class HasFieldAux sym fieldRes a where
-  fieldAux
-    :: Proxy sym
-    -> Proxy fieldRes
-    -> Lens' a (FieldResultToType fieldRes)
+--------------------------------------------------------------------------------
+-- ExtendWith
+--------------------------------------------------------------------------------
 
-instance HasField' sym l resTy
-    => HasFieldAux sym (LeftOnly resTy) (l `ExtendWith` r) where
-  fieldAux _ _ = baseLens . field' @sym
+instance {-# OVERLAPPING #-}
+  ( RequireGeneric l
+  , RequireGeneric r
+  , frS ~ GetFieldFromExtended sym l r
+  , frT ~ GetFieldFromExtended sym l' r'
+  , a ~ FieldResultToType frS
+  , b ~ FieldResultToType frT
+  , p ~ PresenceOf frS
+  , p ~ PresenceOf frT
+  , HasFieldAux sym p (l `ExtendWith` r) (l' `ExtendWith` r') a b
+  ) => HasField sym (l `ExtendWith` r) (l' `ExtendWith` r') a b where
+  field = fieldAux (Proxy @sym) (Proxy @p)
 
-instance HasField' sym r resTy
-    => HasFieldAux sym (RightOnly resTy) (l `ExtendWith` r) where
-  fieldAux _ _ = extLens . field' @sym
+instance {-# OVERLAPPING #-}
+  HasField sym (b `ExtendWith` ext) (b `ExtendWith` ext) res res
+  => HasField' sym (b `ExtendWith` ext) res where
+  field' = field @sym
 
+class HasFieldAux sym (p :: Presence) s t a b
+    | sym p s -> a, sym p t -> b, sym p s b -> t, sym p t a -> s where
+  fieldAux :: Proxy sym -> Proxy p -> Lens s t a b
+
+instance (HasField sym l l' a b, r ~ r')
+    => HasFieldAux sym InLeft (l `ExtendWith` r) (l' `ExtendWith` r') a b where
+  fieldAux _ _ = baseLens . field @sym
+
+instance (HasField sym r r' a b, l ~ l')
+    => HasFieldAux sym InRight (l `ExtendWith` r) (l' `ExtendWith` r') a b where
+  fieldAux _ _ = extLens . field @sym
+
+-- | A field present in both halves: the new focus must itself be an
+-- 'ExtendWith', and each half changes type independently.
 instance
-  ( HasField' sym l lRes
-  , HasField' sym r rRes
-  ) => HasFieldAux sym (Both lRes rRes) (l `ExtendWith` r) where
-  fieldAux _ _ = lens getter setter
+  ( HasField sym l l' la lb
+  , HasField sym r r' ra rb
+  , a ~ (la `ExtendWith` ra)
+  , b ~ (lb `ExtendWith` rb)
+  ) => HasFieldAux sym InBoth (l `ExtendWith` r) (l' `ExtendWith` r') a b where
+  fieldAux _ _ f (l `ExtendWith` r) =
+    (\(lb `ExtendWith` rb) -> setL lb `ExtendWith` setR rb)
+      <$> f (getL `ExtendWith` getR)
     where
-      getter (l `ExtendWith` r) = (l ^. field' @sym) `ExtendWith` (r ^. field' @sym)
-      setter (l `ExtendWith` r) (lr `ExtendWith` rr) =
-        (field' @sym .~ lr) l `ExtendWith` (field' @sym .~ rr) r
+      getL = getConst (field @sym @l @l' @la @lb Const l)
+      getR = getConst (field @sym @r @r' @ra @rb Const r)
+      setL x = runIdentity (field @sym @l @l' @la @lb (const (Identity x)) l)
+      setR x = runIdentity (field @sym @r @r' @ra @rb (const (Identity x)) r)
 
 baseLens :: Lens (b `ExtendWith` e) (b' `ExtendWith` e) b b'
 baseLens = lens (\(b `ExtendWith` _) -> b) (\(_ `ExtendWith` e) b -> b `ExtendWith` e)
